@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
   "frozen": false,
-  "reason": "aesan-taxonomy-p4-stage1-migration-complete"
+  "legacyWritersRetired": true,
+  "reason": "compact-runner-owns-ingestion"
 }

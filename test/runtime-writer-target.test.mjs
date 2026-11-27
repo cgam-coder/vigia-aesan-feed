@@ -3,14 +3,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const workflows = [
-  ".github/workflows/update-feed.yml",
-  ".github/workflows/update-full-feed.yml",
   ".github/workflows/rapna-sync.yml",
   ".github/workflows/safety-gate-sync.yml",
   ".github/workflows/oecd-historical-reconcile.yml",
   ".github/workflows/oecd-recent-freshness-retry.yml",
   ".github/workflows/rasff-control.yml",
-  ".github/workflows/freshness-watchdog.yml",
 ];
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");

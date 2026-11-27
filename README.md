@@ -1,6 +1,6 @@
 # VIGÍA · conector AESAN
 
-Feed público para VIGÍA generado a partir del [buscador oficial de alertas alimentarias de AESAN](https://www.aesan.gob.es/alertas/buscador-alertas).
+Instantánea histórica de VIGÍA generada a partir del [buscador oficial de alertas alimentarias de AESAN](https://www.aesan.gob.es/alertas/buscador-alertas).
 
 ## Qué hace
 
@@ -13,9 +13,9 @@ Feed público para VIGÍA generado a partir del [buscador oficial de alertas ali
 - conserva siempre el enlace de la ficha oficial de AESAN;
 - identifica cada publicación por el UUID oficial `idAlert` y usa la ruta oficial, con namespace explícito, solo cuando el UUID no está publicado;
 - mantiene la referencia visible como metadato mutable y conserva las referencias oficiales anteriores sin duplicar la publicación;
-- publica un JSON normalizado que VIGÍA puede consumir sin depender de redes sociales.
+- genera un JSON normalizado para análisis y reproducción local.
 
-El feed reciente se comprueba normalmente cada 15 minutos mediante GitHub Actions. El workflow puede permanecer temporalmente deshabilitado durante una contención operativa. Una sincronización integral recorre semanalmente todo el histórico público y también se ejecuta al publicar cambios del conector. Solo se identifica un proveedor u operador cuando AESAN lo menciona de forma explícita: una marca no se convierte automáticamente en proveedor.
+La ingesta productiva de NagameAlert consulta AESAN directamente desde el Runner de Cloudflare. El JSON de este repositorio conserva la última publicación del conector histórico y sirve de corpus para las pruebas offline. La supervisión de fuentes se realiza en la automatización autenticada «Salud de fuentes NagameAlert».
 
 `sourceRecordId` es la autoridad de merge. `id` conserva la identidad interna de primera observación, `reference` contiene la referencia oficial vigente, `previousReferences` mantiene sus alias históricos y `referenceHistory` conserva los estados semánticos anteriores. Repetir el mismo contenido no cambia `updatedAt`, `versionCount`, `contentHash` ni `generatedAt`.
 

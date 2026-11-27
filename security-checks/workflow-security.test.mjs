@@ -33,8 +33,8 @@ test("all production sync tokens are step-scoped", () => {
 test("production sync token cannot expand back to job scope", () => {
   const mutated = cloneWorkflows();
   mutated.set(
-    "freshness-watchdog.yml",
-    mutated.get("freshness-watchdog.yml").replace(
+    "oecd-historical-reconcile.yml",
+    mutated.get("oecd-historical-reconcile.yml").replace(
       "          VIGIA_SYNC_TOKEN:",
       "      VIGIA_SYNC_TOKEN:",
     ),
@@ -61,8 +61,8 @@ test("only the bounded public SEO snapshot may publish an artifact", () => {
 test("a new operational artifact publisher is rejected", () => {
   const mutated = cloneWorkflows();
   mutated.set(
-    "freshness-watchdog.yml",
-    mutated.get("freshness-watchdog.yml") +
+    "oecd-historical-reconcile.yml",
+    mutated.get("oecd-historical-reconcile.yml") +
       "\n      - name: Unexpected evidence artifact\n" +
       "        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02\n" +
       "        with:\n" +
@@ -117,22 +117,25 @@ test("Safety Gate/OECD carrier cannot expand token scope back to a job", () => {
   assertViolation(mutated, "SAFETY_OECD_SECRET_SCOPE");
 });
 
-test("five-source freshness watchdog keeps its token step-scoped", () => {
-  const source = repositoryWorkflows.get("freshness-watchdog.yml");
-  assert.equal((source.match(/VIGIA_SYNC_TOKEN:\s*\$\{\{\s*secrets\.VIGIA_SYNC_TOKEN\s*\}\}/gu) ?? []).length, 1);
-  assert.match(source, /^          VIGIA_SYNC_TOKEN:/mu);
+const historicalWatchdogScope = [
+  "    steps:",
+  "      - name: Observe",
+  "        env:",
+  "          VIGIA_SYNC_TOKEN: $" + "{{ secrets.VIGIA_SYNC_TOKEN }}",
+  "        run: node scripts/freshness-watchdog.mjs",
+].join("\n");
+
+test("the historical freshness watchdog secret boundary still accepts only step scope", () => {
+  const attempted = new Map([["freshness-watchdog.yml", historicalWatchdogScope]]);
+  assert.deepEqual(analyzeWorkflows(attempted).violations.map(v => v.code), ["RETIRED_WORKFLOW"]);
 });
 
-test("five-source freshness watchdog cannot expand token scope back to a job", () => {
-  const mutated = cloneWorkflows();
-  mutated.set(
-    "freshness-watchdog.yml",
-    mutated.get("freshness-watchdog.yml").replace(
-      "    steps:\n",
-      "    env:\n      VIGIA_SYNC_TOKEN: $" + "{{ secrets.VIGIA_SYNC_TOKEN }}\n    steps:\n",
-    ),
-  );
-  assertViolation(mutated, "FRESHNESS_SECRET_SCOPE");
+test("the historical freshness watchdog cannot return with job-scoped credentials", () => {
+  const attempted = new Map([["freshness-watchdog.yml",
+    historicalWatchdogScope.replace("          VIGIA_SYNC_TOKEN:", "      VIGIA_SYNC_TOKEN:")]]);
+  assertViolation(attempted, "FRESHNESS_SECRET_SCOPE");
+  assertViolation(attempted, "PRODUCTION_TOKEN_JOB_SCOPE");
+  assertViolation(attempted, "RETIRED_WORKFLOW");
 });
 
 test("OECD historical reconcile keeps its token step-scoped", () => {
@@ -193,12 +196,15 @@ test("runtime writer freeze certification rejects wider VIGIA scope", () => {
   assertViolation(mutated, "FREEZE_CERT_VIGIA_SECRET_SCOPE");
 });
 
-test("only the two reviewed AESAN publishers can request contents write", () => {
+test("no workflow can request contents write", () => {
   const writers = [...repositoryWorkflows]
     .filter(([, source]) => /^\s*contents:\s*write\s*(?:#.*)?$/mu.test(source))
     .map(([file]) => file)
     .sort();
-  assert.deepEqual(writers, ["update-feed.yml", "update-full-feed.yml"]);
+  assert.deepEqual(writers, []);
+  const mutated = cloneWorkflows();
+  mutated.set("ci.yml", mutated.get("ci.yml").replace("contents: read", "contents: write"));
+  assertViolation(mutated, "UNEXPECTED_CONTENTS_WRITE");
 });
 
 test("a production secret added to public SEO fails", () => {
@@ -247,29 +253,24 @@ test("a new floating action in a hardened workflow fails", () => {
   assertViolation(mutated, "ACTION_NOT_PINNED");
 });
 
-test("full AESAN publisher cannot reintroduce a floating action", () => {
-  const mutated = cloneWorkflows();
-  mutated.set(
-    "update-full-feed.yml",
-    mutated.get("update-full-feed.yml").replace(
-      /actions\/checkout@[0-9a-f]{40}/,
-      "actions/checkout@v4",
-    ),
-  );
-  assertViolation(mutated, "ACTION_NOT_PINNED");
+test("retired publishers and duplicate watchdog cannot return as workflow entry points", () => {
+  for (const path of ["update-feed.yml", "update-full-feed.yml", "freshness-watchdog.yml"]) {
+    const mutated = cloneWorkflows();
+    assert.equal(mutated.has(path), false);
+    mutated.set(path, mutated.get("ci.yml"));
+    assertViolation(mutated, "RETIRED_WORKFLOW");
+  }
 });
 
-test("recent AESAN publisher cannot reintroduce a floating action", () => {
-  const mutated = cloneWorkflows();
-  mutated.set(
-    "update-feed.yml",
-    mutated.get("update-feed.yml").replace(
-      /actions\/checkout@[0-9a-f]{40}/,
-      "actions/checkout@v4",
-    ),
-  );
-  assertViolation(mutated, "ACTION_NOT_PINNED");
-});
+for (const path of ["update-feed.yml", "update-full-feed.yml"]) {
+  test(path + " cannot return with a floating action or contents write", () => {
+    const attempted = cloneWorkflows();
+    attempted.set(path, "permissions:\n  contents: write\n      - uses: actions/checkout@v4");
+    assertViolation(attempted, "ACTION_NOT_PINNED");
+    assertViolation(attempted, "UNEXPECTED_CONTENTS_WRITE");
+    assertViolation(attempted, "RETIRED_WORKFLOW");
+  });
+}
 
 test("environment and broad artifact dumps fail", () => {
   const mutated = cloneWorkflows();

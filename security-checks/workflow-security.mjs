@@ -7,9 +7,10 @@ const OFFLINE_PUBLIC_WORKFLOWS = new Set([
   "seo-public-watchdog.yml",
 ]);
 
-const CONTENTS_WRITE_PUBLISHERS = new Set([
+const RETIRED_WORKFLOWS = new Set([
   "update-feed.yml",
   "update-full-feed.yml",
+  "freshness-watchdog.yml",
 ]);
 
 const PUBLIC_ARTIFACT_PUBLISHERS = new Set([
@@ -56,6 +57,9 @@ export function analyzeWorkflows(workflows) {
   const floatingCounts = new Map();
 
   for (const [file, source] of workflows) {
+    if (RETIRED_WORKFLOWS.has(file)) {
+      violations.push(problem(file, "RETIRED_WORKFLOW", "This workflow was superseded by compact production."));
+    }
     checkOfflineBoundary(file, source, violations);
     checkProductionTokenScope(file, source, violations);
     checkPermissions(file, source, violations);
@@ -129,10 +133,9 @@ function checkPermissions(file, source, violations) {
       /^\s*write-all\s*(?:#.*)?$/im.test(source)) {
     violations.push(problem(file, "WRITE_ALL", "write-all is forbidden."));
   }
-  if (/^\s*contents:\s*write\s*(?:#.*)?$/im.test(source) &&
-      !CONTENTS_WRITE_PUBLISHERS.has(file)) {
+  if (/^\s*contents:\s*write\s*(?:#.*)?$/im.test(source)) {
     violations.push(problem(file, "UNEXPECTED_CONTENTS_WRITE",
-      "contents: write is limited to the two AESAN feed publishers."));
+      "No public workflow may request contents: write."));
   }
 }
 

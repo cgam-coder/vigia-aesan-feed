@@ -79,16 +79,6 @@ test('silence observer distinguishes trigger/completion/health; never authorizes
   assert.equal(assessSilence([{...run,event:'push'}],NOW,45).verdict,'UNKNOWN');
   assert.equal(assessSilence([{...run,updated_at:stamp(1000)}],NOW,45).verdict,'UNKNOWN');
 });
-test('workflow retains writer gate, target, serialization and production secrets only at step scope', () => {
-  const workflow=readFileSync(new URL('../.github/workflows/freshness-watchdog.yml',import.meta.url),'utf8');
-  assert.match(workflow,/needs: \[writer_gate, runtime_target\]/);
-  assert.match(workflow,/timeout-minutes: 35/); assert.match(workflow,/cancel-in-progress: false/);
-  assert.match(workflow,/persist-credentials: false/); assert.match(workflow,/node-version: 22/);
-  assert.match(workflow,/run: node scripts\/freshness-watchdog.mjs/);
-  assert.match(workflow,/branches: \[main\]/); assert.equal((workflow.match(/secrets\.VIGIA_SYNC_TOKEN/g)||[]).length,1);
-});
-
-
 test('independent GitHub supervision uses GET only in native mode and rejects expired or uncertain certificates',async()=>{
   for(const scenario of ['pass','stale','unknown','duplicate']){
     const calls=[];const states=SOURCES.map(fresh);
@@ -242,11 +232,8 @@ test('V20 F1: failed, unknown and pending historical attempts prevent historical
   }
 });
 
-test('watchdog preserves 15-minute schedule and routes exit through severity policy',()=>{
-  const workflow=readFileSync(new URL('../.github/workflows/freshness-watchdog.yml',import.meta.url),'utf8');
+test('historical watchdog CLI still routes exit through severity policy',()=>{
   const script=readFileSync(new URL('../scripts/freshness-watchdog.mjs',import.meta.url),'utf8');
-  assert.match(workflow,/cron: "13,28,43,58 \* \* \* \*"/);
-  assert.match(workflow,/timeout-minutes: 35/);
   assert.match(script,/let decision = classifyWatchdogReport\(report\);/);
   assert.match(script,/const decision = await publishWatchdogReport\(report\);/);
   assert.match(script,/if \(decision\.exitCode !== 0\) process\.exitCode = decision\.exitCode;/);
