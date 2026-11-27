@@ -3,14 +3,14 @@ import { pathToFileURL } from "node:url";
 
 const ORIGIN = "https://nagamealert.com";
 export const HOME_SNAPSHOT_TARGETS = Object.freeze([
-  { name:"es", path:"/", canonicalPath:"/", indexable:true, discovery:true, invalidQuery:false },
-  { name:"en", path:"/en/", canonicalPath:"/en/", indexable:true, discovery:true, invalidQuery:false },
-  { name:"es-filter", path:"/?source=RASFF", canonicalPath:"/es/alertas", indexable:false, discovery:false, invalidQuery:false },
-  { name:"es-utm", path:"/?utm_source=linkedin&utm_medium=social", canonicalPath:"/", indexable:false, discovery:false, invalidQuery:false },
-  { name:"en-utm", path:"/en/?utm_source=linkedin&utm_medium=social", canonicalPath:"/en/", indexable:false, discovery:false, invalidQuery:false },
-  { name:"es-archive-utm", path:"/es/alertas?utm_source=linkedin&utm_medium=social", canonicalPath:"/es/alertas", indexable:false, discovery:false, invalidQuery:false },
-  { name:"en-archive-utm", path:"/en/alerts?utm_source=linkedin&utm_medium=social", canonicalPath:"/en/alerts", indexable:false, discovery:false, invalidQuery:false },
-  { name:"es-invalid", path:"/es/alertas?seo_invalid_parameter=1", canonicalPath:"/es/alertas", indexable:false, discovery:false, invalidQuery:true },
+  { name:"es", path:"/", canonicalPath:"/", indexable:true, discovery:true },
+  { name:"en", path:"/en/", canonicalPath:"/en/", indexable:true, discovery:true },
+  { name:"es-filter", path:"/?source=RASFF", canonicalPath:"/es/alertas", indexable:false, discovery:false },
+  { name:"es-utm", path:"/?utm_source=linkedin&utm_medium=social", canonicalPath:"/", indexable:false, discovery:false },
+  { name:"en-utm", path:"/en/?utm_source=linkedin&utm_medium=social", canonicalPath:"/en/", indexable:false, discovery:false },
+  { name:"es-archive-utm", path:"/es/alertas?utm_source=linkedin&utm_medium=social", canonicalPath:"/es/alertas", indexable:false, discovery:false },
+  { name:"en-archive-utm", path:"/en/alerts?utm_source=linkedin&utm_medium=social", canonicalPath:"/en/alerts", indexable:false, discovery:false },
+  { name:"es-invalid", path:"/es/alertas?seo_invalid_parameter=1", canonicalPath:"/es/alertas", indexable:false, discovery:false },
 ]);
 
 // Inspect generated HTTP HTML without treating hydration strings as real links.
@@ -39,7 +39,7 @@ export function extractHomepageSignals(html) {
 }
 
 // Evaluate HTTP evidence, never the checked-out commit or Google's index coverage.
-// The negative control verifies that the invalid-query detector actually works.
+// The archive returns an index-safe landing page for unknown query keys.
 export function validateHomepageSnapshot(report) {
   const failures = [];
   const pages = Array.isArray(report?.pages) ? report.pages : [];
@@ -57,9 +57,7 @@ export function validateHomepageSnapshot(report) {
     if (target.indexable && blocksIndexing) reject("clean homepage is blocked by robots directives");
     if (!target.indexable && !blocksIndexing) reject("query variant is missing noindex");
     if (/\b(?:nofollow|none)\b/iu.test(directives)) reject("homepage links are blocked by nofollow");
-    if (page.invalidQuery !== target.invalidQuery) reject(target.invalidQuery
-      ? "negative control did not detect the deliberately invalid query"
-      : "valid landing page shows an invalid-query error, or the detector is missing");
+    if (page.invalidQuery !== false) reject("valid landing page shows an invalid-query error, or the detector is missing");
     if (target.discovery) {
       if (page.homeDiscovery !== "present") reject("server-rendered recent-publications block is absent");
       if (!Number.isInteger(page.rawAlertLinks) || page.rawAlertLinks < 1) reject("no real alert anchors in script-free HTTP markup");

@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
+
 const ORIGIN = "https://nagamealert.com";
 const SOURCES = ["AESAN", "RAPNA", "RASFF", "SAFETY GATE", "OECD"];
 const SEGMENTS = { AESAN:"aesan", RAPNA:"rapna", RASFF:"rasff", "SAFETY GATE":"safety-gate", OECD:"oecd" };
@@ -74,17 +77,52 @@ async function checkMethodology(locale) {
   for (const kind of ["WebPage", "BreadcrumbList"]) expect(body.includes(`\"@type\":\"${kind}\"`), `${url}: JSON-LD sin ${kind}`);
 }
 
-async function run() {
-  const report = { checkedAt:new Date().toISOString(), sources:{}, sitemapChildren:0 };
+export function inspectSitemap(url, { response, body }, root) {
+  const contentType = response.headers.get("content-type");
+  const markup = body.trim().replace(/^<\?xml[^>]*\?>\s*/u, "");
+  const opening = markup.match(new RegExp(`^<${root}\\b[^>]*>`, "u"))?.[0] ?? "";
+  const valid = response.status === 200 &&
+    /^(?:application|text)\/xml(?:;|$)/iu.test(contentType ?? "") &&
+    /\bxmlns=["']http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9["']/u.test(opening) &&
+    markup.endsWith(`</${root}>`);
+  return { url, status:response.status, finalUrl:response.url, contentType,
+    ray:response.headers.get("cf-ray"), age:response.headers.get("age"),
+    cacheStatus:response.headers.get("cf-cache-status"), bytes:Buffer.byteLength(body),
+    sha256:createHash("sha256").update(body).digest("hex"), valid };
+}
+
+export function isInvalidSourceResponse({ response, body }) {
+  if (response.status !== 400 || !/^application\/json(?:;|$)/iu.test(response.headers.get("content-type") ?? "")) return false;
+  try {
+    const { apiVersion, error } = JSON.parse(body);
+    return apiVersion === 1 && error?.code === "invalid_parameter" && error?.parameter === "source";
+  } catch {
+    return false;
+  }
+}
+
+async function run(report) {
+  async function readSitemap(url, root) {
+    let result;
+    try {
+      result = await read(url);
+    } catch (error) {
+      report.sitemaps.push({ url, error:error instanceof Error ? error.name : "Error" });
+      throw error;
+    }
+    const evidence = inspectSitemap(url, result, root);
+    report.sitemaps.push(evidence);
+    expect(evidence.valid, `${url}: sitemap inválido (HTTP ${evidence.status}, ${evidence.contentType ?? "sin Content-Type"})`);
+    return result.body;
+  }
   const robots = await read(`${ORIGIN}/robots.txt`);
   expect(robots.response.status === 200, "robots.txt no devuelve 200");
   expect(/User-Agent:\s*\*/iu.test(robots.body) && /Allow:\s*\//iu.test(robots.body), "robots.txt no permite el rastreo público");
   expect(!/Disallow:\s*\/(?:es|en)(?:\/|$)/iu.test(robots.body), "robots.txt bloquea una superficie pública");
   expect(robots.body.includes(`Sitemap: ${ORIGIN}/sitemap.xml`), "robots.txt no declara el sitemap canónico");
 
-  const root = await read(`${ORIGIN}/sitemap.xml`);
-  expect(root.response.status === 200 && /<sitemapindex\b/iu.test(root.body), "sitemap.xml no es un índice XML válido");
-  const children = xmlValues(root.body, "loc");
+  const index = await readSitemap(`${ORIGIN}/sitemap.xml`, "sitemapindex");
+  const children = xmlValues(index, "loc");
   report.sitemapChildren = children.length;
   for (const locale of ["es", "en"]) for (const source of SOURCES) {
     const prefix = `${ORIGIN}/sitemaps/alerts-${locale}-${SEGMENTS[source]}-`;
@@ -99,21 +137,22 @@ async function run() {
     for (const source of SOURCES) expect(hub.body.includes(`href=\"/${locale}/${rootName}/${SEGMENTS[source]}\"`), `${hubUrl}: sin enlace interno ${source}`);
     for (const official of Object.values(OFFICIAL_PORTALS)) expect(!hub.body.includes(`href=\"${official}\"`), `${hubUrl}: enlace oficial directo en el hub`);
     const staticName = `${ORIGIN}/sitemaps/static-${locale}.xml`;
-    const staticSitemap = await read(staticName);
-    expect(staticSitemap.response.status === 200, `${staticName}: HTTP ${staticSitemap.response.status}`);
+    const staticSitemap = await readSitemap(staticName, "urlset");
     for (const source of SOURCES) {
       const page = await checkSourcePage(locale, source);
-      expect(staticSitemap.body.includes(`<loc>${page}</loc>`), `${staticName}: falta ${page}`);
+      expect(staticSitemap.includes(`<loc>${page}</loc>`), `${staticName}: falta ${page}`);
     }
     await checkMethodology(locale);
   }
 
+  const invalidSource = await read(`${ORIGIN}/api/terminal/alerts?source=NOT-A-SOURCE&pageSize=1`);
+  report.invalidSource = { status:invalidSource.response.status, valid:isInvalidSourceResponse(invalidSource) };
+  expect(report.invalidSource.valid, "La API no rechazó el valor inválido de source según contrato");
+
   const shardCache = new Map();
   const shardBody = async (url) => {
-    if (!shardCache.has(url)) shardCache.set(url, read(url));
-    const result = await shardCache.get(url);
-    expect(result.response.status === 200 && /<urlset\b/iu.test(result.body), `${url}: sitemap shard inválido`);
-    return result.body;
+    if (!shardCache.has(url)) shardCache.set(url, readSitemap(url, "urlset"));
+    return shardCache.get(url);
   };
 
   for (const source of SOURCES) {
@@ -144,7 +183,17 @@ async function run() {
     const page = await read(`${ORIGIN}${legal}`);
     expect(page.response.status === 200 && /noindex/iu.test(meta(page.body, "robots")), `${legal}: legal indexable`);
   }
-  console.log(JSON.stringify(report));
 }
 
-run().catch((error) => { console.error(error instanceof Error ? error.stack : error); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const report = { checkedAt:new Date().toISOString(), status:"PASS", sources:{}, sitemapChildren:0, sitemaps:[] };
+  try {
+    await run(report);
+  } catch (error) {
+    report.status = "FAIL";
+    report.error = error instanceof Error ? error.message : String(error);
+    console.error(error instanceof Error ? error.stack : error);
+    process.exitCode = 1;
+  }
+  console.log(JSON.stringify(report));
+}

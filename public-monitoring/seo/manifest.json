@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "purpose": "Public HTTP SEO contracts only; no ingestion or private repository access.",
   "files": {
-    "scripts/seo-home-contracts.mjs": "803791f6f44a6de1aa588ef1152129ec4ad1b668",
-    "scripts/seo-indexability-watchdog.mjs": "b5e81313cde820f9bbf24044082fd94958ee0265",
-    "tests/seo-home-contracts.test.mjs": "949e8424da3f140e3ba2da506230c546b2619903"
+    "scripts/seo-home-contracts.mjs": "bdac55b4e318a74e400ca502d2df77eddb549571",
+    "scripts/seo-indexability-watchdog.mjs": "b48f69bbfe56d88f6eab82612b1c97d97c74a7f0",
+    "tests/seo-home-contracts.test.mjs": "3a70dbb8d48be2e43069b1c7068eb93ce3354f64"
   }
 }
